@@ -15,6 +15,16 @@ if [ ${#shots[@]} -eq 0 ]; then
   exit 1
 fi
 
+# The README tells people to pull the server image, so it must be public before release.
+# (GitHub: Packages -> legebble-server -> Package settings -> Change visibility -> Public)
+code=$(curl -s -o /dev/null -w '%{http_code}' \
+  "https://ghcr.io/token?scope=repository:quackeen/legebble-server:pull" || true)
+if [ "$code" != "200" ]; then
+  echo "The server image ghcr.io/quackeen/legebble-server isn't public yet (HTTP $code)." >&2
+  echo "Make it public in its GitHub package settings, then run this again." >&2
+  exit 1
+fi
+
 pebble build
 args=(--non-interactive --pbw build/legebble.pbw
   --name "Legebble"

@@ -12,6 +12,13 @@ Everything the Pebble app store needs, ready for `store/publish.sh`.
 
 The watch's launcher icon is `resources/images/menu_icon.png`.
 
+## Before the first release
+
+- [ ] Make the server image public: GitHub → Packages → `legebble-server` → Package settings →
+      Change visibility → Public. The READMEs tell people to pull it. `publish.sh` checks this
+      and stops if it's still private.
+- [ ] Screenshots in `screenshots/`.
+
 ## Publishing
 
 ```bash
