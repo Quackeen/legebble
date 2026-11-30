@@ -1,0 +1,24 @@
+# Legebble server: serves a folder of books as OPDS (for reader apps such as PocketBook
+# or KOReader) and as pre-converted text for the Legebble watch app. Meant for your LAN
+# or a VPN like Tailscale; it has no accounts of its own (set LEGEBBLE_AUTH for a password).
+#
+# Put BOOKS_DIR=/path/to/your/books in a .env file next to this file.
+services:
+  legebble-server:
+    build: .
+    image: legebble-server
+    container_name: legebble-server
+    # Plain bridge networking (avoids creating a new Docker network).
+    network_mode: bridge
+    environment:
+      - TZ=${TZ:-UTC}
+      - LIBRARY_NAME=${LIBRARY_NAME:-Books}
+      - RESCAN_MINUTES=30
+      - LEGEBBLE_AUTH=${LEGEBBLE_AUTH:-}   # optional "user:password" for HTTP basic auth
+    volumes:
+      - ${BOOKS_DIR:?Set BOOKS_DIR in .env to your books folder}:/books:ro
+      - ./cache:/cache
+      - ./data:/data
+    ports:
+      - ${PORT:-8098}:8098
+    restart: unless-stopped

@@ -1,0 +1,9 @@
+build/
+node_modules/
+*.pbw
+server/cache/
+server/shared/
+.lock-waf*
+__pycache__/
+server/deploy.env
+server/.env

@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Phone-side parsing
+        run: |
+          node test/test_parse.js
+          node test/test_opds.js
+          node test/test_storage.js
+      - name: Server
+        run: node server/test/test_server.js
+      - name: Settings page
+        run: |
+          npm install --no-save --no-package-lock jsdom@24
+          node test/test_settings.js

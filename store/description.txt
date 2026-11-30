@@ -1,0 +1,25 @@
+Legebble is a lightweight e-reader for your Pebble. Bring your own books and read them a page at a time on your wrist.
+
+CONNECT YOUR LIBRARY
+Add as many sources as you like in the app settings. There are ready-made templates for:
+- Calibre (the desktop app's content server)
+- Calibre-Web
+- Kavita
+- Komga
+- Any OPDS catalog
+- A plain web folder of .epub files (nginx, Apache, most NAS file servers)
+Project Gutenberg is built in, and you can paste a link to any EPUB, TXT, FB2 or web article to import it.
+
+READ COMFORTABLY
+- Pages sized to your screen, with four text sizes and a night mode
+- Chapters: jump from a list, or hold Up/Down to skip
+- Status bar with the time, chapter, minutes left in the chapter (it learns your reading speed) and % read
+- Bookmarks: hold Select to save a page
+- Speed reading: one word at a time, with adjustable words per minute
+- The backlight stays on while you read and turns off after a few idle minutes
+- Picks up where you left off, and keeps reading for a while even when your phone is out of range
+
+Books are converted on your phone, so nothing is uploaded anywhere. Your sources and passwords stay on your phone and are only sent to your own servers.
+
+Formats: EPUB, TXT, FB2 and HTML. Books in other formats (PDF, MOBI, AZW3) need a server that converts them.
+Works on Pebble 2, Pebble 2 Duo, Pebble Time and Pebble Time 2.

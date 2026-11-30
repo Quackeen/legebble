@@ -1,0 +1,1 @@
+First release: library sources (Calibre, Calibre-Web, Kavita, Komga, OPDS, web folders, Project Gutenberg), chapters, bookmarks, night mode, speed reading and a reading-friendly backlight.

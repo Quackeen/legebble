@@ -1,0 +1,17 @@
+# Run the published Legebble server image. Copy this next to a .env with BOOKS_DIR set
+# (see .env.example), then: docker compose -f compose.example.yml up -d
+services:
+  legebble-server:
+    image: ghcr.io/quackeen/legebble-server:latest
+    container_name: legebble-server
+    environment:
+      - TZ=${TZ:-UTC}
+      - LIBRARY_NAME=${LIBRARY_NAME:-Books}
+      - LEGEBBLE_AUTH=${LEGEBBLE_AUTH:-}   # optional "user:password"
+    volumes:
+      - ${BOOKS_DIR:?Set BOOKS_DIR in .env to your books folder}:/books:ro
+      - ./cache:/cache
+      - ./data:/data
+    ports:
+      - ${PORT:-8098}:8098
+    restart: unless-stopped
