@@ -8,9 +8,11 @@ Works on Pebble 2, Pebble 2 Duo, Pebble Time and Pebble Time 2, with iPhone and 
 
 - **Your library, your servers:** sources are configured in the app's settings. Nothing goes
   through a third party.
-- **Comfortable reading:** pages sized to your screen, four text sizes, night mode, chapters with
-  "minutes left in chapter" (it learns your reading speed), bookmarks, speed reading (one word at a
-  time), and a backlight that stays on while you read.
+- **Comfortable reading:** pages sized to your screen, four text sizes, Day / Night / Paper themes,
+  indented paragraphs, chapters with "minutes left in chapter" (it learns your reading speed), a
+  progress line, bookmarks, speed reading (one word at a time), and backlight options.
+- **Find books by voice:** catalogs that support search (Calibre, Calibre-Web, Kavita, Gutenberg,
+  the Legebble server) get a **Search** row; say a title or author.
 - **Optional self-hosted server:** run the small [Legebble server](server/README.md) next to your
   books to read PDF, MOBI and AZW3 too, open books straight from your library without importing,
   and sync reading progress and bookmarks across phones.
@@ -38,11 +40,12 @@ On the watch, **Get books** lists your sources. Pick a book and it opens. It's t
 
 | Where | Button | Action |
 |---|---|---|
-| Library | Select / hold Select | Open / remove from library |
+| Library | Select / hold Select | Open (most recent first) / remove from library (✓ Select, ✗ Down) |
 | Reader | Down / Up | Next / previous page |
 | Reader | Hold Down / hold Up | Next chapter / start of this chapter (again: previous) |
 | Reader | Hold Select | Bookmark this page |
-| Reader | Select | Menu: chapters, bookmarks, text size, night mode, backlight, speed reading, skip ±5% |
+| Reader | Select | Menu: chapters, bookmarks, text size, theme, paragraphs, backlight, speed reading, skip ±5% |
+| Get books | Select on **Search** | Say what you're looking for |
 | Speed reading | Select / Up / Down / Back | Pause-play / faster / slower / back to pages |
 
 **Formats:** EPUB, TXT, FB2 and HTML everywhere. PDF, MOBI and AZW3 need a Legebble server, which
@@ -61,8 +64,13 @@ converts them.
    shelf + progress)  ◄─ progress, bookmarks, shelf ─
 ```
 
-The watch has about 64 KB of memory, so it only ever holds a window of the book and fetches the
-next one before you get there.
+The watch has 64 KB of memory (128 KB on Pebble Time 2), so it only ever holds a window of the book
+(8 to 56 KB, depending on the watch) and fetches the next one before you get there. It lists the 24
+most recently opened books; **Get books → All your books** shows the rest.
+
+Reading positions are byte offsets into the converted text. Each one also keeps the first few words
+at that spot, so if a book's text is ever converted differently (a newer version of the app or
+server), positions and bookmarks are found again in the new text.
 
 - **Without a server:** the phone converts the book and keeps it.
 - **With a Legebble server:** the server is the library. Books you start are kept on its shelf,
@@ -93,11 +101,15 @@ pebble install --phone <PHONE_IP>        # with Developer Connection enabled in 
 ## Tests
 
 ```bash
-node test/test_parse.js         # inflate, EPUB, TXT, UTF-8, chapters
-node test/test_opds.js          # OPDS feeds and web-folder listings
-node test/test_storage.js       # phone storage under quota pressure
-node server/test/test_server.js # server against a generated library
-node test/test_settings.js      # settings page in a simulated browser (npm i jsdom first)
+npm test                        # everything below that needs only Node:
+#   test/test_protocol.js         watch and phone agree on commands and sizes
+#   test/test_parse.js            inflate, EPUB, TXT, UTF-8, chapters
+#   test/test_opds.js             OPDS feeds and web-folder listings
+#   test/test_storage.js          phone storage under quota pressure
+#   test/test_library.js          watch list, credentials, re-finding positions
+#   server/test/test_server.js    server against a generated library
+npm run test:c                  # watch page-breaking (src/c/paginate.c), needs a C compiler
+npm run test:settings           # settings page in a simulated browser (npm i jsdom first)
 
 # With a server running (node server/server.js with BOOKS_DIR set):
 node test/test_server_live.js http://localhost:8098   # walk the catalog like the watch
@@ -108,12 +120,15 @@ node test/test_shelf.js http://localhost:8098         # server shelf between two
 ## Layout
 
 ```
-src/c/        watch app: main.c, comm.c (message queue), library.c, browse.c, reader.c
-              (pages, chapters, speed reading, backlight), nav.c (chapter/bookmark lists),
-              toast.c (pop-ups), legebble.h
-src/pkjs/     phone side: index.js (protocol), shelf.js (server books), sync.js (progress),
-              books.js (formats, EPUB), text.js (HTML -> text, chapters), zip.js, inflate.js,
-              opds.js, dirlist.js (web folders), net.js, storage.js, config.js (settings page)
+src/c/        watch app: main.c, comm.c (message queue), library.c, browse.c (catalogs, voice
+              search), reader.c (pages, loading, chapters, backlight), paginate.c (page breaking,
+              no Pebble APIs), reader_menu.c, rsvp.c (speed reading), nav.c (chapter/bookmark
+              lists), toast.c (pop-ups), ui.c, legebble.h (protocol), reader_internal.h
+src/pkjs/     phone side: index.js (events), messaging.js (protocol, queue), library.js (books,
+              text windows, positions), browse.js (catalogs, search), anchor.js (re-finding
+              positions), shelf.js (server books), sync.js (progress), books.js (formats, EPUB),
+              text.js (HTML -> text, chapters), zip.js, inflate.js, opds.js, dirlist.js (web
+              folders), net.js, storage.js, config.js (settings page)
 server/       Legebble server (Node, no dependencies): library scan, OPDS, conversion, progress
 store/        Pebble app store listing (icons, description, publish script)
 ```

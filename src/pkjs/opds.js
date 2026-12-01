@@ -51,7 +51,8 @@ function pickNavigation(ls) {
   return null;
 }
 
-// Returns {title, entries:[{title, sub, kind, href}], next}
+// Returns {title, entries:[{title, sub, kind, href}], next, search}
+// search: {template} (contains {searchTerms}) or {osd} (OpenSearch description URL)
 function parseFeed(xml, baseUrl) {
   if (!/<feed\b/i.test(xml)) {
     var t = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(xml);
@@ -61,11 +62,18 @@ function parseFeed(xml, baseUrl) {
   var feed = {
     title: books.tagText(feedHead, 'title') || 'Catalog',
     entries: [],
-    next: null
+    next: null,
+    search: null
   };
   var fl = links(feedHead);
   for (var i = 0; i < fl.length; i++) {
     if (/^next$/i.test(fl[i].rel)) feed.next = net.resolveUrl(baseUrl, fl[i].href);
+    // Search: an Atom URL template, or an OpenSearch description that holds one.
+    if (/^search$/i.test(fl[i].rel) && fl[i].href) {
+      var href = net.resolveUrl(baseUrl, fl[i].href);
+      if (/\{searchTerms\}/.test(fl[i].href) && !/opensearchdescription/i.test(fl[i].type)) feed.search = { template: href.replace(/%7BsearchTerms%7D/gi, '{searchTerms}') };
+      else if (!feed.search && /opensearchdescription/i.test(fl[i].type)) feed.search = { osd: href };
+    }
   }
   var entries = xml.match(/<entry\b[\s\S]*?<\/entry>/gi) || [];
   for (var j = 0; j < entries.length; j++) {

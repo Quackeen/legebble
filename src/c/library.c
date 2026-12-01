@@ -1,8 +1,8 @@
 #include "legebble.h"
 
-// Library: persisted list of books (id, title, length, reading position).
-// The phone is the source of truth for which books exist; the watch is the
-// source of truth for reading positions.
+// Library: persisted list of books (id, title, author, length, reading position),
+// most recently opened first. The phone is the source of truth for which books
+// exist; reading positions are merged by time (newest wins).
 
 static Book s_books[MAX_BOOKS];
 static int s_count;
@@ -20,7 +20,9 @@ static AppTimer *s_status_timer;
 // Delete confirmation
 static Window *s_confirm_window;
 static TextLayer *s_confirm_text;
-static char s_confirm_buf[96];
+static ActionBarLayer *s_confirm_bar;
+static GBitmap *s_icon_check, *s_icon_cross;
+static char s_confirm_buf[TITLE_LEN + 32];
 static int32_t s_confirm_id;
 
 // ---------------------------------------------------------------- persistence
@@ -39,12 +41,18 @@ static void prv_load_all(void) {
   for (int i = 0; i < s_count; i++) {
     memset(&s_books[i], 0, sizeof(Book));
     int n = persist_read_data(PKEY_BOOK_BASE + i, &s_books[i], sizeof(Book));
-    if (n != (int)sizeof(Book) && n != BOOK_V1_SIZE) {  // v1 records have no pos_time (left 0)
+    // Older records are shorter: v1 has no pos_time, v2 no author (both left zero).
+    if (n != (int)sizeof(Book) && n != BOOK_V2_SIZE && n != BOOK_V1_SIZE) {
       s_count = i;
       break;
     }
     s_books[i].title[TITLE_LEN - 1] = '\0';
+    s_books[i].author[AUTHOR_LEN - 1] = '\0';
   }
+}
+
+static void prv_reload(void) {
+  if (s_menu) menu_layer_reload_data(s_menu);
 }
 
 Book *library_find(int32_t id) {
@@ -63,7 +71,21 @@ void library_save_pos(int32_t id, int32_t pos) {
       break;
     }
   }
-  if (s_menu) menu_layer_reload_data(s_menu);
+  prv_reload();
+}
+
+// Opening a book moves it to the top of the list (the phone does the same).
+void library_touch(int32_t id) {
+  for (int i = 1; i < s_count; i++) {
+    if (s_books[i].id != id) continue;
+    Book b = s_books[i];
+    memmove(&s_books[1], &s_books[0], sizeof(Book) * i);
+    s_books[0] = b;
+    prv_save_all();
+    prv_reload();
+    if (s_menu) menu_layer_set_selected_index(s_menu, MenuIndex(0, 0), MenuRowAlignTop, false);
+    return;
+  }
 }
 
 // The phone asks to open a book (picked in a catalog): it arrives right after the
@@ -110,10 +132,12 @@ void library_on_message(int32_t cmd, DictionaryIterator *iter) {
     b->pos = dict_int(iter, MESSAGE_KEY_Offset, 0);
     b->pos_time = (uint32_t)dict_int(iter, MESSAGE_KEY_Time, 0);
     dict_str(iter, MESSAGE_KEY_Title, b->title, TITLE_LEN);
-    // Newest position wins; on a tie (e.g. both unknown) keep what the watch has.
+    dict_str(iter, MESSAGE_KEY_Sub, b->author, AUTHOR_LEN);
+    // Newest position wins; on a tie keep what the watch has. A watch position with
+    // no time (from before times were kept) defers to the phone.
     Book *old = library_find(b->id);
     s_sync_watch_newer[n] = false;
-    if (old && old->pos > 0 && old->pos_time >= b->pos_time) {
+    if (old && old->pos_time > 0 && old->pos_time >= b->pos_time) {
       s_sync_watch_newer[n] = old->pos_time > b->pos_time || old->pos != b->pos;
       b->pos = old->pos;
       b->pos_time = old->pos_time;
@@ -125,33 +149,44 @@ void library_on_message(int32_t cmd, DictionaryIterator *iter) {
     prv_save_all();
     // Tell the phone about reading done while it wasn't connected.
     for (int i = 0; i < s_count; i++) {
-      if (s_sync_watch_newer[i]) {
-        comm_send_ex(CMD_SAVE_POS, s_books[i].id, s_books[i].pos, 0,
-                     s_books[i].pos_time ? s_books[i].pos_time : (uint32_t)time(NULL), NULL);
-      }
+      if (s_sync_watch_newer[i]) comm_send_ex(CMD_SAVE_POS, s_books[i].id, s_books[i].pos, 0, s_books[i].pos_time, NULL);
     }
-    if (s_menu) menu_layer_reload_data(s_menu);
+    prv_reload();
   }
 }
 
 // ---------------------------------------------------------------- delete confirm
 
-static void prv_confirm_select(ClickRecognizerRef rec, void *ctx) {
+static void prv_confirm_yes(ClickRecognizerRef rec, void *ctx) {
   comm_send(CMD_DELETE, s_confirm_id, 0, 0);
   ui_set_status("Removing...");
   window_stack_remove(s_confirm_window, true);
 }
 
+static void prv_confirm_no(ClickRecognizerRef rec, void *ctx) {
+  window_stack_remove(s_confirm_window, true);
+}
+
 static void prv_confirm_click_config(void *ctx) {
-  window_single_click_subscribe(BUTTON_ID_SELECT, prv_confirm_select);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_confirm_yes);
+  window_single_click_subscribe(BUTTON_ID_DOWN, prv_confirm_no);
 }
 
 static void prv_confirm_load(Window *w) {
   Layer *root = window_get_root_layer(w);
   GRect b = layer_get_bounds(root);
-  s_confirm_text = text_layer_create(GRect(8, b.size.h / 2 - 50, b.size.w - 16, 100));
+  s_icon_check = gbitmap_create_with_resource(RESOURCE_ID_IMAGE_ACTION_CHECK);
+  s_icon_cross = gbitmap_create_with_resource(RESOURCE_ID_IMAGE_ACTION_CROSS);
+  s_confirm_bar = action_bar_layer_create();
+  action_bar_layer_set_background_color(s_confirm_bar, GColorBlack);  // icons are white
+  action_bar_layer_set_click_config_provider(s_confirm_bar, prv_confirm_click_config);
+  action_bar_layer_set_icon(s_confirm_bar, BUTTON_ID_SELECT, s_icon_check);
+  action_bar_layer_set_icon(s_confirm_bar, BUTTON_ID_DOWN, s_icon_cross);
+  action_bar_layer_add_to_window(s_confirm_bar, w);
+
+  int16_t text_w = b.size.w - ACTION_BAR_WIDTH - 12;
+  s_confirm_text = text_layer_create(GRect(6, b.size.h / 2 - 60, text_w, 120));
   text_layer_set_font(s_confirm_text, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
-  text_layer_set_text_alignment(s_confirm_text, GTextAlignmentCenter);
   text_layer_set_overflow_mode(s_confirm_text, GTextOverflowModeTrailingEllipsis);
   text_layer_set_text(s_confirm_text, s_confirm_buf);
   layer_add_child(root, text_layer_get_layer(s_confirm_text));
@@ -159,15 +194,18 @@ static void prv_confirm_load(Window *w) {
 
 static void prv_confirm_unload(Window *w) {
   text_layer_destroy(s_confirm_text);
+  action_bar_layer_destroy(s_confirm_bar);
+  gbitmap_destroy(s_icon_check);
+  gbitmap_destroy(s_icon_cross);
   window_destroy(s_confirm_window);
   s_confirm_window = NULL;
 }
 
 static void prv_confirm_delete(const Book *b) {
+  if (s_confirm_window) return;
   s_confirm_id = b->id;
-  snprintf(s_confirm_buf, sizeof(s_confirm_buf), "Remove \"%s\"?\nSELECT: yes\nBACK: no", b->title);
+  snprintf(s_confirm_buf, sizeof(s_confirm_buf), "Remove from library?\n%s", b->title);
   s_confirm_window = window_create();
-  window_set_click_config_provider(s_confirm_window, prv_confirm_click_config);
   window_set_window_handlers(s_confirm_window, (WindowHandlers){
     .load = prv_confirm_load, .unload = prv_confirm_unload });
   window_stack_push(s_confirm_window, true);
@@ -194,6 +232,10 @@ static void prv_draw_header(GContext *ctx, const Layer *cell, uint16_t section, 
   }
 }
 
+static bool prv_finished(const Book *b) {
+  return b->total > 0 && b->total - b->pos <= MAX(1500, b->total / 100);
+}
+
 static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void *data) {
   if (idx->section == 0) {
     if (s_count == 0) {
@@ -201,9 +243,14 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void 
       return;
     }
     Book *b = &s_books[idx->row];
-    char sub[24];
+    char sub[AUTHOR_LEN + 16];
+    if (prv_finished(b)) {
+      snprintf(sub, sizeof(sub), "%s%sFinished", b->author, b->author[0] ? " - " : "");
+      ui_draw_badge_row(ctx, cell, b->title, sub);
+      return;
+    }
     int pct = b->total > 0 ? (int)((int64_t)b->pos * 100 / b->total) : 0;
-    snprintf(sub, sizeof(sub), "%d%% read", pct);
+    snprintf(sub, sizeof(sub), "%s%s%d%%", b->author, b->author[0] ? " - " : "", pct);
     menu_cell_basic_draw(ctx, cell, b->title, sub, NULL);
   } else if (idx->row == 0) {
     menu_cell_basic_draw(ctx, cell, "Get books", "Gutenberg, Calibre, OPDS", NULL);

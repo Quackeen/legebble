@@ -52,12 +52,17 @@ function evictOne(lib, keepId) {
   return true;
 }
 
+// The library JSON known to be in storage (skips rewriting an unchanged library).
+var savedJson = null;
+
 function saveLib(lib) {
   var json = JSON.stringify(lib);
+  if (json === savedJson) return true;
   while (!trySet(LIB_KEY, json)) {
     if (!evictOne(lib, -1)) return false;
     json = JSON.stringify(lib);
   }
+  savedJson = json;
   return true;
 }
 
@@ -65,7 +70,11 @@ function saveLib(lib) {
 // entry keeps its ID, later ones get fresh IDs, and their cached text is
 // dropped because it can't be trusted.
 function loadLib() {
-  var lib = getJSON(LIB_KEY, []);
+  var raw = null;
+  try { raw = localStorage.getItem(LIB_KEY); } catch (e) { /* treat as empty */ }
+  var lib;
+  try { lib = JSON.parse(raw) || []; } catch (e2) { lib = []; }
+  savedJson = raw;
   var seen = {}, dupIds = {}, repaired = false;
   for (var i = 0; i < lib.length; i++) {
     if (seen[lib[i].id]) dupIds[lib[i].id] = true;

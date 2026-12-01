@@ -16,7 +16,7 @@ function parse(src) {
 }
 
 // Is this catalog link a book on a Legebble server we read from directly?
-function isServerBook(href, headersFor) {
+function isServerBook(href) {
   var p = parse(href);
   if (!p) return false;
   var sources = storage.loadCfg().sources;
@@ -48,6 +48,10 @@ function open(src, headers, cb) {
     var key = keyOf(src), book = null;
     for (var i = 0; i < lib.length; i++) if (lib[i].key === key || lib[i].src === src) book = lib[i];
     if (!book) { book = { id: storage.nextId(lib), pos: 0, added: Date.now() }; lib.push(book); }
+    if (book.total && book.total !== info.total) {
+      book.posTotal = book.posTotal || book.total;  // re-anchored when the text is next served
+      book.bmTotal = book.bmTotal || book.total;
+    }
     book.server = true;
     book.key = key;
     book.src = src;
@@ -64,15 +68,27 @@ function open(src, headers, cb) {
 }
 
 // Make sure a server book's entry has its length and chapters (shelf entries
-// adopted from another phone start without chapters). cb(err, book, totalChanged)
-function ensureInfo(book, headers, cb) {
-  if (book.chapters && book.total) return cb(null, book, false);
+// adopted from another phone start without chapters). With `force`, check with the
+// server anyway: its text may have changed (new conversion, edited file).
+// cb(err, book, totalChanged)
+function ensureInfo(book, headers, cb, force) {
+  if (!force && book.chapters && book.total) return cb(null, book, false);
   fetchInfo(book.src, headers, function (err, info) {
-    if (err) return cb(err);
+    if (err) {
+      // Offline but already known: carry on with what we have.
+      if (force && book.chapters && book.total) return cb(null, book, false);
+      return cb(err);
+    }
     var lib = storage.loadLib();
     for (var i = 0; i < lib.length; i++) {
       if (lib[i].id !== book.id) continue;
-      var changed = lib[i].total !== info.total;
+      var old = lib[i].total;
+      var changed = old !== info.total;
+      if (changed && old) {
+        // Remember what the position and bookmarks referred to (re-anchored later).
+        lib[i].posTotal = lib[i].posTotal || old;
+        lib[i].bmTotal = lib[i].bmTotal || old;
+      }
       lib[i].total = info.total;
       lib[i].chapters = info.chapters || [];
       lib[i].title = info.title || lib[i].title;

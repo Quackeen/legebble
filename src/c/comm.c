@@ -1,7 +1,7 @@
 #include "legebble.h"
 
 // Small outgoing queue so requests aren't lost while the outbox is busy.
-typedef struct { int32_t cmd, id, offset, arg; uint32_t time; char text[32]; } OutMsg;
+typedef struct { int32_t cmd, id, offset, arg; uint32_t time; char text[OUT_TEXT_LEN]; } OutMsg;
 
 #define OUTQ 8
 static OutMsg s_q[OUTQ];
@@ -31,8 +31,8 @@ static void prv_pump(void) {
   dict_write_int32(iter, MESSAGE_KEY_Cmd, m->cmd);
   dict_write_int32(iter, MESSAGE_KEY_Id, m->id);
   dict_write_int32(iter, MESSAGE_KEY_Offset, m->offset);
-  dict_write_int32(iter, MESSAGE_KEY_Length, m->arg);
-  dict_write_int32(iter, MESSAGE_KEY_Index, m->arg);
+  // The argument is a length (text requests) or an index (everything else).
+  dict_write_int32(iter, m->cmd == CMD_GET_TEXT ? MESSAGE_KEY_Length : MESSAGE_KEY_Index, m->arg);
   if (m->time) dict_write_int32(iter, MESSAGE_KEY_Time, (int32_t)m->time);
   if (m->text[0]) dict_write_cstring(iter, MESSAGE_KEY_Title, m->text);
   if (app_message_outbox_send() == APP_MSG_OK) {
@@ -109,6 +109,8 @@ static void prv_received(DictionaryIterator *iter, void *ctx) {
     toast_show(dict_int(iter, MESSAGE_KEY_Kind, TOAST_OK), title, sub);
   } else if (cmd == CMD_OPEN) {
     library_open(dict_int(iter, MESSAGE_KEY_Id, 0));
+  } else if (cmd == CMD_JUMP) {
+    reader_jump_if_open(dict_int(iter, MESSAGE_KEY_Id, 0), dict_int(iter, MESSAGE_KEY_Offset, 0));
   } else if (cmd == CMD_STATUS) {
     char buf[STATUS_LEN];
     dict_str(iter, MESSAGE_KEY_Title, buf, sizeof(buf));

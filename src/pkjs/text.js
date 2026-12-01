@@ -1,5 +1,9 @@
 // Text helpers: UTF-8 encode/decode, HTML -> plain text, cleanup for Pebble fonts.
 
+// Bump whenever a change here or in books.js alters converted text: the server
+// re-converts its books, and phones re-find reading positions (anchor.js).
+var CONVERTER_VERSION = 2;
+
 function fromCodePoint(cp) {
   if (cp > 0xFFFF) {
     cp -= 0x10000;
@@ -281,6 +285,7 @@ function markHtmlChapters(html) {
 }
 
 module.exports = {
+  CONVERTER_VERSION: CONVERTER_VERSION,
   markHtmlChapters: markHtmlChapters,
   chapterMark: chapterMark,
   extractChapters: extractChapters,

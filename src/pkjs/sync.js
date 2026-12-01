@@ -26,7 +26,8 @@ function itemFor(book) {
   var it = {
     key: keyFor(book), title: book.title, author: book.author || '', total: book.total,
     pos: book.pos || 0, posTime: book.posTime || 0,
-    bookmarks: book.bookmarks || [], bmTime: book.bmTime || 0
+    posTotal: book.posTotal || book.total, posSnip: book.posSnip || '',
+    bookmarks: book.bookmarks || [], bmTime: book.bmTime || 0, bmTotal: book.bmTotal || book.total
   };
   if (book.server) { it.shelf = book.shelf !== false; it.shelfTime = book.shelfTime || 0; }
   return it;
@@ -88,6 +89,7 @@ function pull(cb) {
       if (!m || !e.shelf || have[key]) continue;
       lib.push({ id: storage.nextId(lib), server: true, key: key, src: srv.base + '/book/' + m[1] + '/text',
         title: e.title || 'Book', author: e.author || '', total: e.total || 0, pos: e.pos || 0, posTime: e.posTime || 0,
+        posTotal: e.posTotal || e.total || 0, posSnip: e.posSnip || '', bmTotal: e.bmTotal || e.total || 0,
         bookmarks: e.bookmarks || [], bmTime: e.bmTime || 0, shelf: true, shelfTime: e.shelfTime || 0, added: Date.now() });
       changed = true;
     }
@@ -103,9 +105,12 @@ function pull(cb) {
       var b = lib[i], r = remote[keyFor(b)];
       if (r && (r.posTime || 0) > (b.posTime || 0) && r.pos <= (b.total || Infinity)) {
         b.pos = r.pos; b.posTime = r.posTime; changed = true;
+        b.posTotal = r.posTotal || r.total || b.total;  // the text this position refers to
+        b.posSnip = r.posSnip || '';
       }
       if (r && (r.bmTime || 0) > (b.bmTime || 0)) {
         b.bookmarks = r.bookmarks || []; b.bmTime = r.bmTime; changed = true;
+        b.bmTotal = r.bmTotal || r.total || b.total;
       }
       if ((b.posTime || 0) > ((r && r.posTime) || 0) || (b.bmTime || 0) > ((r && r.bmTime) || 0)) b.syncDirty = true;
       if (b.server && (b.shelfTime || 0) > ((r && r.shelfTime) || 0)) b.syncDirty = true;

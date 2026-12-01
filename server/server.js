@@ -5,10 +5,11 @@
 //   /        small web page listing the library
 // No dependencies beyond Node itself (and pdftotext for PDFs).
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { scan } = require('./lib/library');
-const { bookText, bookClean, legibleText } = require('./lib/convert');
+const { bookText, bookClean, legibleText, pruneCache } = require('./lib/convert');
 const { ProgressStore } = require('./lib/progress');
 
 const PORT = parseInt(process.env.PORT || '8098', 10);
@@ -22,14 +23,15 @@ const progress = new ProgressStore(DATA);
 
 let lib = { books: [], byId: new Map(), scannedAt: null, scanning: false };
 
-function rescan() {
+async function rescan() {
   if (lib.scanning) return;
   lib.scanning = true;
   const t0 = Date.now();
   try {
-    const books = scan(ROOT);
+    const books = await scan(ROOT, CACHE);
     lib = { books, byId: new Map(books.map((b) => [b.id, b])), scannedAt: new Date(), scanning: false };
     console.log(`scanned ${books.length} books in ${Date.now() - t0} ms`);
+    pruneCache(CACHE, books);
   } catch (e) {
     lib.scanning = false;
     console.error('scan failed:', e.message);
@@ -73,9 +75,7 @@ function feed(mode, opts) {
     `<link rel="self" href="${esc(opts.self)}" type="${opts.kind === 'nav' ? NAV : ACQ}"/>`,
     `<link rel="start" href="${base}" type="${NAV}"/>`,
   ];
-  if (mode === 'opds') {
-    links.push(`<link rel="search" href="/opds/opensearch.xml" type="application/opensearchdescription+xml"/>`);
-  }
+  links.push(`<link rel="search" href="${base}/opensearch.xml" type="application/opensearchdescription+xml"/>`);
   if (opts.next) links.push(`<link rel="next" href="${esc(opts.next)}" type="${ACQ}"/>`);
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" ' +
@@ -360,7 +360,10 @@ ${reading ? `<h2>Reading</h2><ul>${reading}</ul>` : ''}
 function authorized(req) {
   if (!AUTH) return true;
   const h = req.headers.authorization || '';
-  return h.startsWith('Basic ') && Buffer.from(h.slice(6), 'base64').toString() === AUTH;
+  if (!h.startsWith('Basic ')) return false;
+  const given = crypto.createHash('sha256').update(Buffer.from(h.slice(6), 'base64')).digest();
+  const want = crypto.createHash('sha256').update(AUTH).digest();
+  return crypto.timingSafeEqual(given, want);
 }
 
 const server = http.createServer((req, res) => {
@@ -372,7 +375,7 @@ const server = http.createServer((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Method not allowed');
 
   if (p === '/') return send(res, 200, 'text/html; charset=utf-8', indexPage());
-  if (p === '/rescan') { rescan(); return send(res, 200, 'application/json', JSON.stringify({ books: lib.books.length })); }
+  if (p === '/rescan') { rescan(); return send(res, 202, 'application/json', JSON.stringify({ books: lib.books.length, scanning: true })); }
   for (const mode of ['opds', 'pebble']) {
     if (p === '/' + mode || p.startsWith('/' + mode + '/')) return opds(mode, p.slice(mode.length + 1), url.searchParams, res);
   }

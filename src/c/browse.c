@@ -2,6 +2,7 @@
 
 // Catalog browser. The phone holds the navigation state (OPDS feeds);
 // the watch just shows the current listing and sends back the selected index.
+// "Search" rows ask for words by voice and send them to the phone.
 
 typedef struct {
   char title[TITLE_LEN];
@@ -18,6 +19,11 @@ static int s_pending_count;
 static char s_title[TITLE_LEN];
 static bool s_waiting;
 static bool s_receiving;      // between BROWSE_BEGIN and BROWSE_END
+
+#if defined(PBL_MICROPHONE)
+static DictationSession *s_dictation;
+static int s_search_row;
+#endif
 
 void browse_refresh(void) {
   if (s_menu) layer_mark_dirty(menu_layer_get_layer(s_menu));
@@ -66,29 +72,39 @@ static void prv_draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void 
     return;
   }
   Entry *e = &s_entries[idx->row];
-  if (e->kind != KIND_OWNED) {
-    const char *sub = e->sub[0] ? e->sub : NULL;
-    if (e->kind == KIND_BOOK && !sub) sub = "Download";
-    menu_cell_basic_draw(ctx, cell, e->title, sub, NULL);
+  if (e->kind == KIND_OWNED) {
+    ui_draw_badge_row(ctx, cell, e->title, e->sub[0] ? e->sub : "In library");
     return;
   }
-  // Already in the library: title + "In library" with a checkmark badge on the right.
-  GRect b = layer_get_bounds(cell);
-  bool hi = menu_cell_layer_is_highlighted(cell);
-  GColor fg = hi ? GColorWhite : GColorBlack;
-  graphics_context_set_text_color(ctx, fg);
-  int16_t text_w = b.size.w - 34;
-  graphics_draw_text(ctx, e->title, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(5, -4, text_w, 28), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  graphics_draw_text(ctx, "In library", fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                     GRect(5, 20, text_w, 22), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  GPoint c = GPoint(b.size.w - 16, b.size.h / 2);
-  graphics_context_set_fill_color(ctx, fg);
-  graphics_fill_circle(ctx, c, 10);
-  graphics_context_set_stroke_color(ctx, hi ? GColorBlack : GColorWhite);
-  graphics_context_set_stroke_width(ctx, 3);
-  graphics_draw_line(ctx, GPoint(c.x - 5, c.y), GPoint(c.x - 1, c.y + 4));
-  graphics_draw_line(ctx, GPoint(c.x - 1, c.y + 4), GPoint(c.x + 5, c.y - 3));
+  const char *sub = e->sub[0] ? e->sub : NULL;
+  if (e->kind == KIND_BOOK && !sub) sub = "Download";
+  menu_cell_basic_draw(ctx, cell, e->title, sub, NULL);
+}
+
+#if defined(PBL_MICROPHONE)
+static void prv_dictation_done(DictationSession *session, DictationSessionStatus status, char *text, void *ctx) {
+  if (status == DictationSessionStatusSuccess && text && text[0]) {
+    ui_set_status("Searching...");
+    comm_send_ex(CMD_SEARCH, 0, 0, s_search_row, 0, text);
+  } else if (status == DictationSessionStatusFailureTranscriptionRejected ||
+             status == DictationSessionStatusFailureTranscriptionRejectedWithError) {
+    ui_set_status("");  // cancelled
+  } else {
+    ui_set_status("Voice search unavailable");
+  }
+}
+#endif
+
+static void prv_search(int row) {
+#if defined(PBL_MICROPHONE)
+  if (!s_dictation) s_dictation = dictation_session_create(OUT_TEXT_LEN, prv_dictation_done, NULL);
+  if (!s_dictation) { ui_set_status("Voice search unavailable"); return; }
+  dictation_session_enable_confirmation(s_dictation, true);
+  s_search_row = row;
+  if (dictation_session_start(s_dictation) != DictationSessionStatusSuccess) ui_set_status("Voice search unavailable");
+#else
+  ui_set_status("Needs a microphone");
+#endif
 }
 
 static void prv_select(MenuLayer *m, MenuIndex *idx, void *ctx) {
@@ -99,9 +115,10 @@ static void prv_select(MenuLayer *m, MenuIndex *idx, void *ctx) {
     return;
   }
   Entry *e = &s_entries[idx->row];
+  if (e->kind == KIND_SEARCH) { prv_search(idx->row); return; }
   if (e->kind == KIND_OWNED) {
     Book *b = library_find(e->id);
-    if (b) { reader_open(b); return; }  // already downloaded: just open it
+    if (b) { reader_open(b); return; }  // already on the watch: just open it
   }
   if (e->kind != KIND_INFO && e->kind != KIND_BOOK && e->kind != KIND_OWNED) ui_set_status("Loading...");
   comm_send(CMD_BROWSE, 0, 0, idx->row);
@@ -125,6 +142,9 @@ static void prv_load(Window *w) {
 }
 
 static void prv_unload(Window *w) {
+#if defined(PBL_MICROPHONE)
+  if (s_dictation) { dictation_session_destroy(s_dictation); s_dictation = NULL; }
+#endif
   menu_layer_destroy(s_menu);
   s_menu = NULL;
   free(s_entries);
@@ -138,6 +158,7 @@ void browse_open(void) {
   s_entries = calloc(MAX_BROWSE, sizeof(Entry));
   if (!s_entries) { ui_set_status("Out of memory"); return; }
   s_count = 0;
+  s_receiving = false;
   s_title[0] = '\0';
   s_waiting = true;
   s_window = window_create();

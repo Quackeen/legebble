@@ -23,7 +23,7 @@ class ProgressStore {
     fs.renameSync(tmp, this.file);
   }
 
-  // items: [{key, title, author, total, pos, posTime, bookmarks, bmTime, shelf, shelfTime}]
+  // items: [{key, title, author, total, pos, posTime, posTotal, posSnip, bookmarks, bmTime, bmTotal, shelf, shelfTime}]
   // shelf: whether the book is in the reader's library (its "shelf"); newest shelfTime wins.
   merge(items) {
     const out = {};
@@ -41,12 +41,16 @@ class ProgressStore {
       if (Number.isFinite(it.pos) && Number.isFinite(it.posTime) && it.posTime > (cur.posTime || 0)) {
         next.pos = it.pos;
         next.posTime = it.posTime;
+        // What the position refers to, so phones can re-find it if the text changes.
+        if (Number.isFinite(it.posTotal)) next.posTotal = it.posTotal; else delete next.posTotal;
+        next.posSnip = typeof it.posSnip === 'string' ? it.posSnip.slice(0, 64) : '';
       }
       if (Array.isArray(it.bookmarks) && Number.isFinite(it.bmTime) && it.bmTime > (cur.bmTime || 0)) {
         next.bookmarks = it.bookmarks.slice(0, 50).map((b) => ({
           pos: Number(b.pos) || 0, label: String(b.label || '').slice(0, 60), time: Number(b.time) || 0,
         }));
         next.bmTime = it.bmTime;
+        if (Number.isFinite(it.bmTotal)) next.bmTotal = it.bmTotal; else delete next.bmTotal;
       }
       this.data[it.key] = next;
       out[it.key] = next;

@@ -8,6 +8,11 @@
     "epub"
   ],
   "private": true,
+  "scripts": {
+    "test": "node test/test_protocol.js && node test/test_parse.js && node test/test_opds.js && node test/test_storage.js && node test/test_library.js && node server/test/test_server.js",
+    "test:c": "mkdir -p build && cc -std=c99 -Wall -Wextra -Werror -Isrc/c test/test_paginate.c src/c/paginate.c -o build/test_paginate && build/test_paginate",
+    "test:settings": "node test/test_settings.js"
+  },
   "dependencies": {},
   "pebble": {
     "displayName": "Legebble",
@@ -47,6 +52,16 @@
           "name": "IMAGE_MENU_ICON",
           "file": "images/menu_icon.png",
           "menuIcon": true
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_ACTION_CHECK",
+          "file": "images/action_check.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_ACTION_CROSS",
+          "file": "images/action_cross.png"
         }
       ]
     },

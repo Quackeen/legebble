@@ -69,11 +69,33 @@ async function fileToText(file, ext) {
   return out + bytes.subarray(last).toString('utf8');
 }
 
+// Converted text is cached per book file version and converter version. Changing the
+// conversion (src/pkjs/text.js CONVERTER_VERSION) makes new text; phones re-find
+// reading positions in it (src/pkjs/anchor.js).
+function cacheKey(book) {
+  return book.id + '-' + Math.round(book.mtime) + '-v' + T.CONVERTER_VERSION;
+}
+
+// Delete cached conversions no current book uses (old versions, removed books).
+function pruneCache(cacheDir, books) {
+  if (!cacheDir) return;
+  const keep = new Set(books.map(cacheKey));
+  let names;
+  try { names = fs.readdirSync(cacheDir); } catch (e) { return; }
+  for (const name of names) {
+    const m = /^([0-9a-f]{12}-\d+-v\d+)\.(txt|clean|info\.json)$/.exec(name);
+    if (m && !keep.has(m[1])) {
+      try { fs.unlinkSync(path.join(cacheDir, name)); } catch (e) { /* ignore */ }
+    }
+  }
+  for (const k of cleanMem.keys()) if (!keep.has(k)) cleanMem.delete(k);
+}
+
 const inflight = new Map();
 
 // Returns plain text for a book, trying formats best-first.
 function bookText(book, root, cacheDir) {
-  const key = book.id + '-' + Math.round(book.mtime) + '-v2'; // v2: with chapter markers
+  const key = cacheKey(book);
   const cacheFile = cacheDir ? path.join(cacheDir, key + '.txt') : null;
   if (cacheFile && fs.existsSync(cacheFile)) return Promise.resolve(fs.readFileSync(cacheFile, 'utf8'));
   if (inflight.has(key)) return inflight.get(key);
@@ -114,7 +136,7 @@ function legibleText(book, text) {
 }
 
 async function bookClean(book, root, cacheDir) {
-  const key = book.id + '-' + Math.round(book.mtime) + '-v2';
+  const key = cacheKey(book);
   if (cleanMem.has(key)) return cleanMem.get(key);
   const binFile = cacheDir ? path.join(cacheDir, key + '.clean') : null;
   const infoFile = cacheDir ? path.join(cacheDir, key + '.info.json') : null;
@@ -137,4 +159,4 @@ async function bookClean(book, root, cacheDir) {
   return out;
 }
 
-module.exports = { bookText, bookClean, legibleText, reflowPdfText };
+module.exports = { bookText, bookClean, legibleText, reflowPdfText, pruneCache, cacheKey };

@@ -25,12 +25,14 @@ set `LEGEBBLE_AUTH=user:password` for HTTP basic auth (and enter the same login 
 | URL | For |
 |---|---|
 | `/` | Web page: what you're reading, plus the whole library with download links |
-| `/pebble` | **Legebble watch app**: Recently added · Authors · Titles A–Z · Folders · All books |
+| `/pebble` | **Legebble watch app**: Recently added · Authors · Titles A–Z · Folders · All books · search |
 | `/opds` | **Reader apps** (PocketBook, KOReader, …): original files, covers, search |
 | `/book/<id>/info`, `/book/<id>/clean` | Reading text for the watch (length, chapters; byte ranges) |
 | `/progress` | Reading positions, bookmarks and the shelf, synced by the watch app (newest wins) |
-| `/health`, `/rescan` | Status; rescan now (it also rescans every 30 minutes) |
+| `/health`, `/rescan` | Status; start a rescan in the background (it also rescans every 30 minutes) |
 
+- **Cache:** converted text and file metadata live in `/cache`; a rescan only opens new or changed
+  files and deletes conversions no book uses any more.
 - **Formats:** EPUB, MOBI, AZW3 (including Kindle's HUFF/CDIC compression), FB2 and TXT are
   converted in-process; PDF with `pdftotext` (included in the image), with paragraphs rebuilt.
   Image-only PDFs report "No text in PDF". Converted text is cached in `/cache`.

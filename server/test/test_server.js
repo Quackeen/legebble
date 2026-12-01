@@ -59,7 +59,7 @@ put('#recycle/old.epub', epub('Deleted', 'x'));
 const get = (p) => fetch('http://127.0.0.1:' + server.address().port + p);
 
 (async () => {
-  rescan();
+  await rescan();
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
   // reflow + palmdoc units
@@ -99,7 +99,7 @@ const get = (p) => fetch('http://127.0.0.1:' + server.address().port + p);
   assert.strictEqual(b.title, 'Nineteen Eighty-Four');
   assert.strictEqual(b.author, 'George Orwell');
   assert.ok(b.text.startsWith('Inner Title begins.\nwordaa'), b.text.slice(0, 50));
-  assert.ok(fs.readdirSync(cache).length === 1, 'text cached');
+  assert.ok(fs.readdirSync(cache).filter((f) => f.endsWith('.txt')).length === 1, 'text cached');
 
   // fake PDF fails cleanly
   const cat = all.entries.find((e) => e.title === 'Cathedral');

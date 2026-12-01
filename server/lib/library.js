@@ -86,10 +86,10 @@ function makeId(rel) {
   return crypto.createHash('sha1').update(rel).digest('hex').slice(0, 12);
 }
 
-function walk(root, rel, out) {
+async function walk(root, rel, out) {
   let entries;
   try {
-    entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true });
+    entries = await fs.promises.readdir(path.join(root, rel), { withFileTypes: true });
   } catch (e) {
     return;
   }
@@ -97,18 +97,56 @@ function walk(root, rel, out) {
   for (const e of entries) {
     if (/^[.#@]/.test(e.name)) continue; // .git, #recycle, @eaDir ...
     const r = rel ? rel + '/' + e.name : e.name;
-    if (e.isDirectory()) walk(root, r, out);
+    if (e.isDirectory()) await walk(root, r, out);
     else if (e.isFile()) {
-      const st = fs.statSync(path.join(root, r));
+      let st;
+      try { st = await fs.promises.stat(path.join(root, r)); } catch (err) { continue; }
       files.push({ name: e.name, rel: r, size: st.size, mtime: st.mtimeMs, ext: (e.name.split('.').pop() || '').toLowerCase() });
     }
   }
   if (files.length) out.push({ rel, files });
 }
 
-function scan(root) {
+// Metadata read from inside files (EPUB, metadata.opf), cached by path + size + mtime
+// so a rescan only opens new or changed files. Kept in memory and in cacheDir.
+class MetaCache {
+  constructor(dir) {
+    this.file = dir ? path.join(dir, 'scan-meta.json') : null;
+    this.map = new Map();
+    this.used = new Set();
+    if (this.file) {
+      try { this.map = new Map(Object.entries(JSON.parse(fs.readFileSync(this.file, 'utf8')))); } catch (e) { /* start empty */ }
+    }
+  }
+  get(root, f, read) {
+    const key = f.rel + '|' + f.size + '|' + Math.round(f.mtime);
+    this.used.add(key);
+    if (!this.map.has(key)) this.map.set(key, read(path.join(root, f.rel)));
+    return this.map.get(key);
+  }
+  save() {
+    for (const k of this.map.keys()) if (!this.used.has(k)) this.map.delete(k);  // files gone or changed
+    this.used = new Set();
+    if (!this.file) return;
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(this.file, JSON.stringify(Object.fromEntries(this.map)));
+    } catch (e) { /* only a cache */ }
+  }
+}
+
+const metaCaches = new Map();
+function metaCacheFor(dir) {
+  const k = dir || '';
+  if (!metaCaches.has(k)) metaCaches.set(k, new MetaCache(dir));
+  return metaCaches.get(k);
+}
+
+// Scan a books folder. cacheDir (optional) keeps file metadata between scans.
+async function scan(root, cacheDir) {
+  const meta0 = metaCacheFor(cacheDir);
   const dirs = [];
-  walk(root, '', dirs);
+  await walk(root, '', dirs);
   const books = [];
   for (const dir of dirs) {
     const readable = dir.files.filter((f) => TYPES[f.ext] && (f.ext !== 'txt' || f.size >= MIN_TXT_BYTES));
@@ -136,7 +174,7 @@ function scan(root) {
     for (const g of groups) {
       g.files.sort((a, b) => RANK.indexOf(a.ext) - RANK.indexOf(b.ext));
       let meta = { title: '', author: '' };
-      if (oneBook && opfFile) meta = readOpf(path.join(root, opfFile.rel));
+      if (oneBook && opfFile) meta = Object.assign({}, meta0.get(root, opfFile, readOpf));
       // Title from the folder when it's a "Title by Author" book folder (or has
       // metadata.opf); otherwise from the file name.
       const folderIsBook = oneBook && dirName && (opfFile || / by /i.test(dirName) || !PERSON.test(cleanName(dirName)));
@@ -144,7 +182,7 @@ function scan(root) {
       if (!meta.title) meta.title = fromName.title;
       if (!meta.author) meta.author = fromName.author;
       if (!meta.author && g.files[0].ext === 'epub') {
-        const em = epubMeta(path.join(root, g.files[0].rel));
+        const em = meta0.get(root, g.files[0], epubMeta);
         meta.author = em.author || '';
         if (!meta.title) meta.title = em.title;
       }
@@ -179,6 +217,7 @@ function scan(root) {
     }
   }
   books.sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0));
+  meta0.save();
   return books;
 }
 
